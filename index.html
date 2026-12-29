@@ -182,11 +182,18 @@ function home(){
   `<div class="btns"><button class="btn pri" data-a="pay">+ Платёж</button><button class="btn" data-a="stage">+ Этап</button></div>`+
   house.map(([s,e])=>`<h2>Ориентир</h2><button class="card" data-a="showest" data-id="${esc(e.id)}"><div class="row"><span class="name">${esc(s.name)}</span><b>${money(e.total)}</b></div><div class="muted">Оплачено по всем этапам ${money(paid)}. Разница ${money(e.total-paid)} по ценам этой сметы: это грубая оценка.</div></button>`).join("");
 }
-function payments(){
+let query="";
+const dmy=d=>d?d.split("-").reverse().join("."):"";
+const norm=t=>String(t).toLowerCase().replace(/ё/g,"е");
+function payList(){
   const names=Object.fromEntries(stages().map(s=>[s.id,s.name]));
-  const list=live("payments").filter(p=>!filter||p.stage===filter).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||b.u-a.u);
-  return `<h1>Платежи</h1><label>Этап<select id="filter"><option value="">Все этапы</option>${stages().map(s=>`<option value="${esc(s.id)}" ${s.id===filter?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label><div class="btns"><button class="btn pri" data-a="pay">+ Платёж</button></div><p class="muted">Записей: ${list.length}, сумма без спорных: ${money(sum(list.filter(p=>p.status!=="check")))}</p>`+
-  list.map(p=>`<button class="card" data-a="pay" data-id="${esc(p.id)}"><div class="row"><span>${esc(p.note||p.kind||"Платёж")}</span><b>${money(p.amount)}</b></div><div class="muted">${esc([p.date?p.date.split("-").reverse().join("."):p.when||"без даты",names[p.stage],p.method,p.to].filter(Boolean).join(" · "))}</div>${p.status==="check"?'<div class="muted warn">Проверить</div>':""}</button>`).join("");
+  const words=norm(query).split(/\s+/).filter(Boolean);
+  const list=live("payments").filter(p=>{if(filter&&p.stage!==filter)return false;const hay=norm([p.note,p.to,p.kind,p.method,names[p.stage],p.when,p.date,dmy(p.date),p.amount,String(p.amount).replace(".",",")].join(" "));return words.every(w=>hay.includes(w))}).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||b.u-a.u);
+  return `<p class="muted">${words.length?"Найдено":"Записей"}: ${list.length}, сумма без спорных: ${money(sum(list.filter(p=>p.status!=="check")))}</p>`+
+  list.map(p=>`<button class="card" data-a="pay" data-id="${esc(p.id)}"><div class="row"><span>${esc(p.note||p.kind||"Платёж")}</span><b>${money(p.amount)}</b></div><div class="muted">${esc([dmy(p.date)||p.when||"без даты",names[p.stage],p.method,p.to].filter(Boolean).join(" · "))}</div>${p.status==="check"?'<div class="muted warn">Проверить</div>':""}</button>`).join("");
+}
+function payments(){
+  return `<h1>Платежи</h1><label>Поиск: дата, название, кому, сумма<input id="query" type="search" autocomplete="off" placeholder="03.2026 или блоки" value="${esc(query)}"></label><label>Этап<select id="filter"><option value="">Все этапы</option>${stages().map(s=>`<option value="${esc(s.id)}" ${s.id===filter?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label><div class="btns"><button class="btn pri" data-a="pay">+ Платёж</button></div><div id="paylist">${payList()}</div>`;
 }
 function estimatesView(){
   return `<h1>Сметы</h1><div class="btns"><button class="btn pri" data-a="est">+ Смета</button></div>`+stages().map(s=>{const l=estimatesOf(s.id);return l.length?`<h2>${esc(s.name)}</h2>`+l.map((e,i)=>`<button class="card" data-a="showest" data-id="${esc(e.id)}"><div class="row"><span class="name">${esc(e.title)}</span><b>${money(e.total)}</b></div><div class="muted">${esc((e.date||"").split("-").reverse().join("."))} · ${i?"прошлая версия":"действует"}${checks(e).length?" · есть замечания":""}</div></button>`).join(""):""}).join("");
@@ -268,11 +275,12 @@ async function sync(){
   }catch(e){setMsg("Не синхронизировано ("+e.message+"). Данные сохранены на устройстве.")}
   finally{busy=false;if(again){again=false;sync()}}
 }
+document.addEventListener("input",e=>{if(e.target.id==="query"){query=e.target.value;$("#paylist").innerHTML=payList()}});
 document.addEventListener("change",e=>{if(e.target.id==="filter"){filter=e.target.value;render()}});
 document.addEventListener("click",ev=>{
   const b=ev.target.closest("[data-a]");if(!b)return;const a=b.dataset.a,id=b.dataset.id||"",v=s=>$(s).value.trim();
   const old=(k)=>db[k].find(x=>x.id===id)||{id:uid()};
-  if(a==="nav"){view=id;if(id!=="payments")filter="";render();scrollTo(0,0)}
+  if(a==="nav"){view=id;if(id!=="payments"){filter="";query=""}render();scrollTo(0,0)}
   else if(a==="open"){view="payments";filter=id;render();scrollTo(0,0)}
   else if(a==="pay")payForm(id);
   else if(a==="stage")stageForm(id);
