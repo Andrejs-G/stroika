@@ -33,7 +33,7 @@ button{cursor:pointer;font:inherit;color:inherit}
 .btn{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:0 14px;min-height:44px;font-weight:600;font-size:14px}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 nav button{border:0;background:none;min-height:56px;font-size:13px;font-weight:600;color:var(--muted)}
 nav button[aria-current=page]{color:var(--accent)}
 label{display:block;font-size:13px;color:var(--muted);margin-top:10px}
@@ -43,18 +43,25 @@ textarea{min-height:130px}
 .over-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:10;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--bg);width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:12px 12px 0 0;padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
 table{width:100%;border-collapse:collapse;font-size:13px}td{padding:6px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:10px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.grid button{padding:0;border:1px solid var(--line);border-radius:6px;background:var(--card);overflow:hidden}
+.grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover}.grid span{display:block;font-size:11px;color:var(--muted);padding:3px 0}
+img.full{display:block;width:100%;max-height:60vh;object-fit:contain}
+#report{display:none;max-width:720px;margin:0 auto;padding:16px}body.reporting #report{display:block}body.reporting .app,body.reporting nav{display:none}
+#report figure{margin:0 0 14px;break-inside:avoid}#report img{display:block;max-width:100%;max-height:640px}#report figcaption{font-size:13px;margin-top:4px}#report h2{break-after:avoid}
+@media print{:root{--bg:#fff;--card:#fff;--ink:#000;--muted:#444;--line:#ccc}.noprint{display:none!important}#report{padding:0;max-width:none}#report img{max-height:105mm}}
 </style>
 </head>
 <body>
 <div class="app" id="app"></div>
 <nav id="nav"></nav>
+<div id="report"></div>
 <div id="modal"></div>
 <script>
 "use strict";
 const P="stroika.";
 const ls={get(k,d){try{const v=localStorage.getItem(P+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(P+k,JSON.stringify(v));return true}catch(e){alert("Не удалось сохранить на устройстве. Сделайте резервную копию.");return false}}};
 const KINDS=["Работа","Материалы","Доставка","Прочее"],METHODS=["Наличные","Перевод","Снятие с карты","Карта","Не указано"];
-let db=ls.get("db",{v:1,stages:[],payments:[],estimates:[]});
+let db=ls.get("db",{v:1,stages:[],payments:[],estimates:[]});db.photos=db.photos||[];
 let view="home",filter="",syncMsg=ls.get("syncMsg","Синхронизации ещё не было."),timer=null,busy=false,again=false;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -75,7 +82,7 @@ function stat(id){
 }
 function save(rec,kind){rec.u=Date.now();const i=db[kind].findIndex(x=>x.id===rec.id);if(i<0)db[kind].push(rec);else db[kind][i]=rec;ls.set("db",db);render();clearTimeout(timer);timer=setTimeout(sync,2500)}
 /* merge: newest record wins, deletions are kept as marks */
-function merge(a,b){const out={v:1};for(const k of ["stages","payments","estimates"]){const m=new Map();for(const x of [...(a[k]||[]),...(b[k]||[])]){if(!x||!x.id)continue;const o=m.get(x.id);if(!o||(x.u||0)>(o.u||0))m.set(x.id,x)}out[k]=[...m.values()].sort((x,y)=>x.id<y.id?-1:1)}return out}
+function merge(a,b){const out={v:1};for(const k of ["stages","payments","estimates","photos"]){const m=new Map();for(const x of [...(a[k]||[]),...(b[k]||[])]){if(!x||!x.id)continue;const o=m.get(x.id);if(!o||(x.u||0)>(o.u||0))m.set(x.id,x)}out[k]=[...m.values()].sort((x,y)=>x.id<y.id?-1:1)}return out}
 function checks(e){
   const out=[],items=e.items||[];
   if(items.length){const s=sum(items);if(Math.abs(s-e.total)>1)out.push(`Сумма строк ${money2(s)} не равна итогу ${money2(e.total)}.`)}
@@ -93,6 +100,75 @@ function compare(e){
     s+="<table>"+rows.map(r=>`<tr><td>${esc(r[0])}</td><td>${r[1]>0?"+":""}${money(r[1])}</td></tr>`).join("")+"</table>";
   }
   return s;
+}
+/* photos: records live in db.photos, pictures in IndexedDB and in photos/<id>.jpg of the private repo */
+const PARTS=[["Фундамент","Pamati"],["Стены 1 этажа","1. stāva sienas"],["Перекрытие над 1 этажом","Pārsegums virs 1. stāva"],["Стены 2 этажа","2. stāva sienas"],["Балки и перекрытие 2 этажа","2. stāva pārsegums un sijas"],["Крыша","Jumts"],["Материалы и доставка","Materiāli un piegāde"],["Другое","Cits"]];
+let idbp=null;
+const idb=()=>idbp||(idbp=new Promise((ok,no)=>{const r=indexedDB.open("stroika",1);r.onupgradeneeded=()=>r.result.createObjectStore("img");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
+const tx=async(mode,fn)=>{const d=await idb();return new Promise((ok,no)=>{const t=d.transaction("img",mode),q=fn(t.objectStore("img"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
+const getImg=id=>tx("readonly",s=>s.get(id)),putImg=(id,b)=>tx("readwrite",s=>s.put(b,id));
+const urls=new Map();
+async function imgUrl(id){if(!urls.has(id)){const b=await getImg(id);if(!b)return "";if(!urls.has(id))urls.set(id,URL.createObjectURL(b))}return urls.get(id)}
+function fillImages(root=document){return Promise.all([...root.querySelectorAll("img[data-ph]")].map(async el=>{const u=await imgUrl(el.dataset.ph).catch(()=>"");if(u){el.src=u;await el.decode().catch(()=>{})}else el.alt="Фото ещё не загружено на это устройство"}))}
+const photos=()=>live("photos").sort((a,b)=>(a.date||"").localeCompare(b.date||"")||a.id.localeCompare(b.id));
+const ru=d=>d?d.split("-").reverse().join("."):"без даты";
+let byDate=false;
+const thumbs=l=>`<div class="grid">${l.map(x=>`<button data-a="photo" data-id="${esc(x.id)}"><img data-ph="${esc(x.id)}" alt=""><span>${ru(x.date)}${x.hidden?" · скрытые":""}</span></button>`).join("")}</div>`;
+const groups=()=>byDate?[...new Set(photos().map(x=>x.date||""))].map(d=>[ru(d),photos().filter(x=>(x.date||"")===d)]):byPart().map(([p,,l])=>[p,l]);
+const byPart=()=>{const all=photos(),known=PARTS.map(p=>p[0]);return PARTS.map(([p,lv])=>[p,lv,all.filter(x=>x.part===p||(p==="Другое"&&!known.includes(x.part)))]).filter(x=>x[2].length)};
+function photosView(){
+  const g=groups();
+  return `<h1>Фото</h1><div class="btns"><button class="btn pri" data-a="addph">+ Фото</button>${g.length?`<button class="btn" data-a="bydate">${byDate?"По разделам":"По датам"}</button><button class="btn" data-a="report">Фотоотчёт</button>`:""}</div>`+
+  (g.length?g.map(([p,l])=>`<h2>${esc(p)} · ${l.length}</h2>${thumbs(l)}`).join(""):`<div class="card">Фотографий пока нет. Добавьте их или загрузите файл с фото через «Ещё».</div>`);
+}
+const partSelect=v=>`<label>Что на фото<select id="f-part">${opts(PARTS.map(p=>p[0]),v)}</select></label>`;
+const hiddenBox=v=>`<label class="check"><input type="checkbox" id="f-hidden" ${v?"checked":""}> Скрытые работы (потом будут закрыты)</label>`;
+function addPhotoForm(){modal(`<h2>Новые фото</h2><label>Файлы (можно несколько)<input id="f-files" type="file" accept="image/*" multiple></label>${partSelect("Крыша")}<label>Дата съёмки (пусто: из данных фото, имени или даты файла)<input id="f-date" type="date"></label><label>Подпись, материалы<textarea id="f-note"></textarea></label>${hiddenBox(false)}<div class="btns"><button class="btn pri" data-a="savenewph">Сохранить</button><button class="btn" data-a="close">Отмена</button></div>`)}
+async function shrink(file){
+  const src=URL.createObjectURL(file);
+  try{const im=new Image();im.src=src;await im.decode();const k=Math.min(1,2000/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement("canvas");c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+    return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error("не удалось сжать")),"image/jpeg",0.85))}
+  finally{URL.revokeObjectURL(src)}
+}
+/* shooting date from the picture's own metadata; messengers usually strip it */
+async function exifDate(f){const b=new Uint8Array(await f.slice(0,262144).arrayBuffer());let t="";for(let i=0;i<b.length;i+=32768)t+=String.fromCharCode(...b.subarray(i,i+32768));const m=[...t.matchAll(/(20\d\d):([01]\d):([0-3]\d) [0-2]\d:[0-5]\d:[0-5]\d/g)].map(x=>x.slice(1,4).join("-")).sort();return m[0]||""}
+function fileDate(f){const m=f.name.match(/(20\d\d)-?([01]\d)-?([0-3]\d)/);if(m)return `${m[1]}-${m[2]}-${m[3]}`;const d=new Date(f.lastModified);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+async function saveNewPhotos(){
+  const files=[...$("#f-files").files];if(!files.length)return alert("Выберите фото.");
+  const part=$("#f-part").value,date=$("#f-date").value,note=$("#f-note").value.trim(),hidden=$("#f-hidden").checked,bad=[];
+  modal(`<h2>Сохраняю фото…</h2>`);
+  for(const f of files){try{const id=uid();await putImg(id,await shrink(f));save({id,part,date:date||await exifDate(f)||fileDate(f),note,hidden},"photos")}catch(e){bad.push(f.name)}}
+  modal("");render();if(bad.length)alert("Не удалось добавить: "+bad.join(", "));
+}
+function showPhoto(id){
+  const x=db.photos.find(p=>p.id===id);
+  modal(`<img class="full" data-ph="${esc(id)}" alt="">${partSelect(x.part)}<label>Дата<input id="f-date" type="date" value="${esc(x.date||"")}"></label><label>Подпись, материалы<textarea id="f-note">${esc(x.note||"")}</textarea></label>${hiddenBox(x.hidden)}${actions("saveph",id,"photos")}`);
+  fillImages($("#modal"));
+}
+function report(){
+  const g=byPart(),all=photos(),dates=all.map(x=>x.date).filter(Boolean);
+  $("#report").innerHTML=`<div class="btns noprint"><button class="btn pri" data-a="print">Печать / PDF</button><button class="btn" data-a="closerep">Закрыть</button></div><h1>Фотоотчёт о строительных работах</h1><p>Būvdarbu fotofiksācija. ${dates.length?ru(dates[0])+" – "+ru(dates.at(-1))+". ":""}Фотографий: ${all.length}.</p>`+
+  g.map(([p,lv,l])=>`<h2>${esc(p)} · ${esc(lv)}</h2>${l.map(x=>`<figure><img data-ph="${esc(x.id)}" alt=""><figcaption>${ru(x.date)}${x.hidden?" · скрытые работы":""}${x.note?". "+esc(x.note):""}</figcaption></figure>`).join("")}`).join("");
+  document.body.classList.add("reporting");scrollTo(0,0);fillImages($("#report"));
+}
+const toB64=buf=>{const b=new Uint8Array(buf);let x="";for(let i=0;i<b.length;i+=32768)x+=String.fromCharCode(...b.subarray(i,i+32768));return btoa(x)};
+const fromB64=(s,type="image/jpeg")=>new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))],{type});
+async function syncPhotos(repo,head){
+  const up=new Set(ls.get("up:"+repo,[]));let got=false;
+  for(const x of live("photos")){
+    const url=`https://api.github.com/repos/${repo}/contents/photos/${encodeURIComponent(x.id)}.jpg`,blob=await getImg(x.id);
+    if(blob&&!up.has(x.id)){
+      const w=await fetch(url,{method:"PUT",headers:head,body:JSON.stringify({message:"Фото "+x.id,content:toB64(await blob.arrayBuffer())})});
+      if(w.status===422){const r=await fetch(url,{headers:head,cache:"no-store"});if(!r.ok)throw new Error("фото не отправилось")}
+      else if(!w.ok)throw new Error("фото не отправилось, ошибка "+w.status);
+      up.add(x.id);ls.set("up:"+repo,[...up]);
+    }else if(!blob){
+      const r=await fetch(url,{headers:{...head,Accept:"application/vnd.github.raw+json"},cache:"no-store"});
+      if(r.status===404)continue;if(!r.ok)throw new Error("фото не загрузилось, ошибка "+r.status);
+      await putImg(x.id,new Blob([await r.arrayBuffer()],{type:"image/jpeg"}));up.add(x.id);ls.set("up:"+repo,[...up]);got=true;
+    }
+  }
+  return got;
 }
 function home(){
   const all=work().map(s=>[s,stat(s.id)]);
@@ -121,8 +197,8 @@ function more(){
   <h2>Этапы</h2>${stages().map(s=>`<button class="card" data-a="stage" data-id="${esc(s.id)}">${esc(s.name)}</button>`).join("")}<div class="btns"><button class="btn" data-a="stage">+ Этап</button></div>`;
 }
 function render(){
-  $("#app").innerHTML=({home,payments,estimates:estimatesView,more})[view]();
-  $("#nav").innerHTML=[["home","Обзор"],["payments","Платежи"],["estimates","Сметы"],["more","Ещё"]].map(([v,t])=>`<button data-a="nav" data-id="${v}" ${v===view?'aria-current="page"':""}>${t}</button>`).join("");
+  $("#app").innerHTML=({home,payments,estimates:estimatesView,photos:photosView,more})[view]();if(view==="photos")fillImages($("#app"));
+  $("#nav").innerHTML=[["home","Обзор"],["payments","Платежи"],["estimates","Сметы"],["photos","Фото"],["more","Ещё"]].map(([v,t])=>`<button data-a="nav" data-id="${v}" ${v===view?'aria-current="page"':""}>${t}</button>`).join("");
 }
 function modal(html){$("#modal").innerHTML=html?`<div class="over-bg"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`:""}
 const stageSelect=(id,v)=>`<label>Этап<select id="${id}">${stages().filter(s=>id!=="f-stage"||!s.ref||s.id===v||$("#modal").dataset.est).map(s=>`<option value="${esc(s.id)}" ${s.id===v?"selected":""}>${esc(s.name)}</option>`).join("")}</select></label>`;
@@ -163,7 +239,7 @@ function csv(){
 }
 function importFile(){
   const i=document.createElement("input");i.type="file";i.accept=".json,application/json";
-  i.onchange=async()=>{try{const d=JSON.parse(await i.files[0].text());if(!Array.isArray(d.payments)||!Array.isArray(d.stages)||!Array.isArray(d.estimates))throw 0;db=merge(db,d);ls.set("db",db);render();sync();alert("Загружено.")}catch(e){alert("Этот файл не похож на данные приложения.")}};
+  i.onchange=async()=>{try{const d=JSON.parse(await i.files[0].text());if(!["payments","stages","estimates","photos"].some(k=>Array.isArray(d[k])))throw 0;for(const [id,x] of Object.entries(d.blobs||{}))await putImg(id,fromB64(x));db=merge(db,d);ls.set("db",db);render();sync();alert("Загружено.")}catch(e){alert("Не получилось загрузить: это не файл приложения или на устройстве мало места.")}};
   i.click();
 }
 const b64=s=>{const b=new TextEncoder().encode(s);let x="";for(let i=0;i<b.length;i+=32768)x+=String.fromCharCode(...b.subarray(i,i+32768));return btoa(x)};
@@ -186,6 +262,7 @@ async function sync(){
       if((w.status===409||w.status===422)&&attempt<2)continue;
       throw new Error(w.status===404?"репозиторий не найден или ключ к нему не допущен":w.status===403?"у ключа нет права записи":"ошибка записи "+w.status);
     }
+    await syncPhotos(repo,head);
     setMsg("Последняя синхронизация: "+new Date().toLocaleString("ru-RU"));
     if(!$("#modal").innerHTML&&view!=="more")render();
   }catch(e){setMsg("Не синхронизировано ("+e.message+"). Данные сохранены на устройстве.")}
@@ -211,6 +288,14 @@ document.addEventListener("click",ev=>{
   else if(a==="export")download("stroika-kopiya-"+today()+".json",JSON.stringify(db,null,1),"application/json");
   else if(a==="csv")download("stroika-platezhi.csv",csv(),"text/csv");
   else if(a==="import")importFile();
+  else if(a==="addph")addPhotoForm();
+  else if(a==="savenewph")saveNewPhotos();
+  else if(a==="photo")showPhoto(id);
+  else if(a==="saveph"){const r={...old("photos"),part:v("#f-part"),date:v("#f-date"),note:v("#f-note"),hidden:$("#f-hidden").checked};modal("");save(r,"photos")}
+  else if(a==="report")report();
+  else if(a==="bydate"){byDate=!byDate;render()}
+  else if(a==="print")fillImages($("#report")).then(()=>print());
+  else if(a==="closerep"){document.body.classList.remove("reporting");$("#report").innerHTML=""}
 });
 addEventListener("online",sync);document.addEventListener("visibilitychange",()=>{if(!document.hidden)sync()});
 render();sync();
