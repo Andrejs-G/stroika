@@ -102,7 +102,7 @@ function compare(e){
   return s;
 }
 /* photos: records live in db.photos, pictures in IndexedDB and in photos/<id>.jpg of the private repo */
-const PARTS=[["Фундамент","Pamati"],["Стены 1 этажа","1. stāva sienas"],["Перекрытие над 1 этажом","Pārsegums virs 1. stāva"],["Стены 2 этажа","2. stāva sienas"],["Балки и перекрытие 2 этажа","2. stāva pārsegums un sijas"],["Крыша","Jumts"],["Материалы и доставка","Materiāli un piegāde"],["Другое","Cits"]];
+const PARTS=[["Цвета и материалы","Krāsas un materiāli"],["Фундамент","Pamati"],["Стены 1 этажа","1. stāva sienas"],["Перекрытие над 1 этажом","Pārsegums virs 1. stāva"],["Стены 2 этажа","2. stāva sienas"],["Балки и перекрытие 2 этажа","2. stāva pārsegums un sijas"],["Крыша","Jumts"],["Материалы и доставка","Materiāli un piegāde"],["Другое","Cits"]];
 let idbp=null;
 const idb=()=>idbp||(idbp=new Promise((ok,no)=>{const r=indexedDB.open("stroika",1);r.onupgradeneeded=()=>r.result.createObjectStore("img");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}));
 const tx=async(mode,fn)=>{const d=await idb();return new Promise((ok,no)=>{const t=d.transaction("img",mode),q=fn(t.objectStore("img"));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>no(t.error)})};
@@ -113,7 +113,7 @@ function fillImages(root=document){return Promise.all([...root.querySelectorAll(
 const photos=()=>live("photos").sort((a,b)=>(a.date||"").localeCompare(b.date||"")||a.id.localeCompare(b.id));
 const ru=d=>d?d.split("-").reverse().join("."):"без даты";
 let byDate=false;
-const thumbs=l=>`<div class="grid">${l.map(x=>`<button data-a="photo" data-id="${esc(x.id)}"><img data-ph="${esc(x.id)}" alt=""><span>${ru(x.date)}${x.hidden?" · скрытые":""}</span></button>`).join("")}</div>`;
+const thumbs=l=>`<div class="grid">${l.map(x=>`<button data-a="photo" data-id="${esc(x.id)}"><img data-ph="${esc(x.id)}" alt=""><span>${x.part===PARTS[0][0]&&x.note?esc(x.note.split("\n")[0]):ru(x.date)+(x.hidden?" · скрытые":"")}</span></button>`).join("")}</div>`;
 const groups=()=>byDate?[...new Set(photos().map(x=>x.date||""))].map(d=>[ru(d),photos().filter(x=>(x.date||"")===d)]):byPart().map(([p,,l])=>[p,l]);
 const byPart=()=>{const all=photos(),known=PARTS.map(p=>p[0]);return PARTS.map(([p,lv])=>[p,lv,all.filter(x=>x.part===p||(p==="Другое"&&!known.includes(x.part)))]).filter(x=>x[2].length)};
 function photosView(){
@@ -146,7 +146,7 @@ function showPhoto(id){
   fillImages($("#modal"));
 }
 function report(){
-  const g=byPart(),all=photos(),dates=all.map(x=>x.date).filter(Boolean);
+  const g=byPart().filter(x=>x[0]!==PARTS[0][0]),all=g.flatMap(x=>x[2]),dates=all.map(x=>x.date).filter(Boolean);
   $("#report").innerHTML=`<div class="btns noprint"><button class="btn pri" data-a="print">Печать / PDF</button><button class="btn" data-a="closerep">Закрыть</button></div><h1>Фотоотчёт о строительных работах</h1><p>Būvdarbu fotofiksācija. ${dates.length?ru(dates[0])+" – "+ru(dates.at(-1))+". ":""}Фотографий: ${all.length}.</p>`+
   g.map(([p,lv,l])=>`<h2>${esc(p)} · ${esc(lv)}</h2>${l.map(x=>`<figure><img data-ph="${esc(x.id)}" alt=""><figcaption>${ru(x.date)}${x.hidden?" · скрытые работы":""}${x.note?". "+esc(x.note):""}</figcaption></figure>`).join("")}`).join("");
   document.body.classList.add("reporting");scrollTo(0,0);fillImages($("#report"));
