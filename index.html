@@ -183,12 +183,15 @@ function home(){
   house.map(([s,e])=>`<h2>Ориентир</h2><button class="card" data-a="showest" data-id="${esc(e.id)}"><div class="row"><span class="name">${esc(s.name)}</span><b>${money(e.total)}</b></div><div class="muted">Оплачено по всем этапам ${money(paid)}. Разница ${money(e.total-paid)} по ценам этой сметы: это грубая оценка.</div></button>`).join("");
 }
 let query="";
+/* a payment without an exact date is placed by the last "month year" written in "when" */
+const MONTHS=["янв","фев","мар","апр","ма","июн","июл","авг","сен","окт","ноя","дек"];
+const payKey=p=>{if(p.date)return p.date;const m=[...String(p.when||"").toLowerCase().matchAll(/([а-я]+)\s+(20\d\d)/g)].at(-1);if(!m)return "";const i=m[1].startsWith("мар")?2:m[1].startsWith("ма")?4:MONTHS.findIndex(x=>m[1].startsWith(x));return i<0?m[2]:`${m[2]}-${String(i+1).padStart(2,"0")}-15`};
 const dmy=d=>d?d.split("-").reverse().join("."):"";
 const norm=t=>String(t).toLowerCase().replace(/ё/g,"е");
 function payList(){
   const names=Object.fromEntries(stages().map(s=>[s.id,s.name]));
   const words=norm(query).split(/\s+/).filter(Boolean);
-  const list=live("payments").filter(p=>{if(filter&&p.stage!==filter)return false;const hay=norm([p.note,p.to,p.kind,p.method,names[p.stage],p.when,p.date,dmy(p.date),p.amount,String(p.amount).replace(".",",")].join(" "));return words.every(w=>hay.includes(w))}).sort((a,b)=>(b.date||"").localeCompare(a.date||"")||b.u-a.u);
+  const list=live("payments").filter(p=>{if(filter&&p.stage!==filter)return false;const hay=norm([p.note,p.to,p.kind,p.method,names[p.stage],p.when,p.date,dmy(p.date),p.amount,String(p.amount).replace(".",",")].join(" "));return words.every(w=>hay.includes(w))}).sort((a,b)=>payKey(b).localeCompare(payKey(a))||b.u-a.u);
   return `<p class="muted">${words.length?"Найдено":"Записей"}: ${list.length}, сумма без спорных: ${money(sum(list.filter(p=>p.status!=="check")))}</p>`+
   list.map(p=>`<button class="card" data-a="pay" data-id="${esc(p.id)}"><div class="row"><span>${esc(p.note||p.kind||"Платёж")}</span><b>${money(p.amount)}</b></div><div class="muted">${esc([dmy(p.date)||p.when||"без даты",names[p.stage],p.method,p.to].filter(Boolean).join(" · "))}</div>${p.status==="check"?'<div class="muted warn">Проверить</div>':""}</button>`).join("");
 }
