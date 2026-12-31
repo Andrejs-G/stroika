@@ -173,11 +173,11 @@ async function syncPhotos(repo,head){
 function home(){
   const all=work().map(s=>[s,stat(s.id)]);
   const house=stages().filter(s=>s.ref).map(s=>[s,estimatesOf(s.id)[0]]).filter(x=>x[1]);
-  const paid=all.reduce((t,[,x])=>t+x.paid,0),left=all.reduce((t,[s,x])=>t+(s.done?0:Math.max(0,x.left||0)),0),check=all.reduce((t,[,x])=>t+x.check,0);
+  const paid=all.reduce((t,[,x])=>t+x.paid,0),left=all.reduce((t,[s,x])=>t+(s.done||s.plan?0:Math.max(0,x.left||0)),0),check=all.reduce((t,[,x])=>t+x.check,0);
   if(!all.length)return `<h1>Стройка</h1><div class="card">Здесь пока пусто. Загрузите файл с вашими данными или создайте первый этап.<div class="btns"><button class="btn pri" data-a="import">Загрузить файл</button><button class="btn" data-a="stage">Новый этап</button></div></div>`;
   return `<h1>Стройка</h1><div class="counters"><div><b>${money(paid)}</b><span>оплачено</span></div><div><b>${money(left)}</b><span>осталось по сметам</span></div><div><b class="${check?"warn":""}">${money(check)}</b><span>под вопросом</span></div></div><h2>Этапы</h2>`+
   all.map(([s,x])=>{const e=x.est;return `<button class="card" data-a="open" data-id="${esc(s.id)}"><div class="row"><span class="name">${esc(s.name)}</span><b>${money(x.paid)}</b></div>`+
-  (s.done?'<div class="muted">Закончен и оплачен</div>':e?`<div class="bar ${x.left<0?"over":""}"><i style="width:${Math.min(100,e.total?x.inEst/e.total*100:0)}%"></i></div><div class="row muted"><span>Смета ${money(e.total)}</span><span class="${x.left<0?"warn":""}">${x.left<0?"переплата "+money(-x.left):"остаток "+money(x.left)}</span></div>`:`<div class="muted">Сметы нет</div>`)+
+  (s.done?'<div class="muted">Закончен и оплачен</div>':s.plan?`<div class="muted">Запланировано, не заказано${e?": "+money(e.total):""}</div>`:e?`<div class="bar ${x.left<0?"over":""}"><i style="width:${Math.min(100,e.total?x.inEst/e.total*100:0)}%"></i></div><div class="row muted"><span>Смета ${money(e.total)}</span><span class="${x.left<0?"warn":""}">${x.left<0?"переплата "+money(-x.left):"остаток "+money(x.left)}</span></div>`:`<div class="muted">Сметы нет</div>`)+
   (x.outEst?`<div class="muted">Вне сметы: ${money(x.outEst)}</div>`:"")+(x.check?`<div class="muted warn">Под вопросом ${money(x.check)}${e?", если платили: "+(x.left-x.check<0?"переплата "+money(x.check-x.left):"остаток "+money(x.left-x.check)):""}</div>`:"")+`</button>`}).join("")+
   `<div class="btns"><button class="btn pri" data-a="pay">+ Платёж</button><button class="btn" data-a="stage">+ Этап</button></div>`+
   house.map(([s,e])=>`<h2>Ориентир</h2><button class="card" data-a="showest" data-id="${esc(e.id)}"><div class="row"><span class="name">${esc(s.name)}</span><b>${money(e.total)}</b></div><div class="muted">Оплачено по всем этапам ${money(paid)}. Разница ${money(e.total-paid)} по ценам этой сметы: это грубая оценка.</div></button>`).join("");
@@ -221,7 +221,7 @@ function payForm(id){
   const p=db.payments.find(x=>x.id===id)||{date:today(),stage:work().some(s=>s.id===filter)?filter:work().at(-1).id,method:"Наличные",kind:"Работа",inEstimate:true};
   modal(`<h2>${id?"Платёж":"Новый платёж"}</h2><label>Сумма, €<input id="f-amount" inputmode="decimal" value="${esc(p.amount??"")}"></label>${stageSelect("f-stage",p.stage)}<label>Дата<input id="f-date" type="date" value="${esc(p.date||"")}"></label><label>На что<input id="f-note" value="${esc(p.note||"")}"></label><label>Кому<input id="f-to" value="${esc(p.to||"")}"></label><label>Категория<select id="f-kind">${opts(KINDS,p.kind)}</select></label><label>Как платили<select id="f-method">${opts(METHODS,p.method)}</select></label><label class="check"><input type="checkbox" id="f-in" ${p.inEstimate!==false?"checked":""}> Входит в смету этапа (вычитать из неё)</label><label class="check"><input type="checkbox" id="f-check" ${p.status==="check"?"checked":""}> Под вопросом, надо проверить</label>${actions("savepay",id,"payments")}`);
 }
-function stageForm(id){const s=db.stages.find(x=>x.id===id)||{};modal(`<h2>${id?"Этап":"Новый этап"}</h2><label>Название<input id="f-name" value="${esc(s.name||"")}"></label><label class="check"><input type="checkbox" id="f-done" ${s.done?"checked":""}> Этап закончен и оплачен</label>${actions("savestage",id,"stages")}`)}
+function stageForm(id){const s=db.stages.find(x=>x.id===id)||{};modal(`<h2>${id?"Этап":"Новый этап"}</h2><label>Название<input id="f-name" value="${esc(s.name||"")}"></label><label class="check"><input type="checkbox" id="f-done" ${s.done?"checked":""}> Этап закончен и оплачен</label><label class="check"><input type="checkbox" id="f-plan" ${s.plan?"checked":""}> Только запланировано (не считать в остатке)</label>${actions("savestage",id,"stages")}`)}
 function parseLines(t){
   const out=[],bad=[];
   for(const line of t.split("\n").map(s=>s.trim()).filter(Boolean)){
@@ -237,9 +237,24 @@ function estForm(id){
   const e=db.estimates.find(x=>x.id===id)||{date:today(),stage:(work().at(-1)||stages()[0]).id};
   modal(`<h2>${id?"Смета":"Новая смета"}</h2>${stageSelect("f-stage",e.stage)}<label>Название<input id="f-title" value="${esc(e.title||"")}"></label><label>Дата<input id="f-date" type="date" value="${esc(e.date||"")}"></label><label>Строки, по одной: название и сумма<textarea id="f-lines" placeholder="Обрешётка ; 1840,80">${esc(toText(e.items))}</textarea></label><label>Итог, € (пусто: сложу строки)<input id="f-total" inputmode="decimal" value="${esc(e.total??"")}"></label>${actions("saveest",id,"estimates")}`);
 }
+/* files attached to an estimate live in the private repo; first tap loads, second opens */
+const loaded=new Map();
+async function openFile(btn,path){
+  const name=path.split("/").pop(),ready=loaded.get(path);
+  if(ready){const f=new File([ready],name,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}
+    const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=name;a.click();return}
+  const label=btn.textContent,repo=ls.get("repo",""),token=ls.get("token","");btn.textContent="Загружаю…";
+  try{let blob=await getImg("file:"+path);
+    if(!blob){if(!repo||!token)throw new Error("сначала настройте синхронизацию во вкладке «Ещё»");
+      const r=await fetch(`https://api.github.com/repos/${repo}/contents/${path}`,{headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github.raw+json"},cache:"no-store"});
+      if(!r.ok)throw new Error("ошибка "+r.status);blob=new Blob([await r.arrayBuffer()],{type:"application/pdf"});await putImg("file:"+path,blob)}
+    loaded.set(path,blob);btn.textContent="Открыть: "+label}
+  catch(e){btn.textContent=label;alert("Файл не открылся: "+e.message)}
+}
 function showEst(id){
   const e=db.estimates.find(x=>x.id===id),notes=checks(e);
-  modal(`<h2>${esc(e.title)}</h2><p class="name">${money2(e.total)}</p>${notes.map(n=>`<div class="flag">${esc(n)}</div>`).join("")}${compare(e)}${(e.items||[]).length?"<h2>Строки</h2><table>"+e.items.map(i=>`<tr><td>${esc(i.name)}</td><td>${money2(i.sum)}</td></tr>`).join("")+"</table>":""}<div class="btns"><button class="btn pri" data-a="est" data-id="${esc(id)}">Изменить</button><button class="btn" data-a="close">Закрыть</button></div>`);
+  modal(`<h2>${esc(e.title)}</h2><p class="name">${money2(e.total)}</p>${e.note?`<p class="muted" style="white-space:pre-line">${esc(e.note)}</p>`:""}${(e.files||[]).map(f=>`<div class="btns"><button class="btn" data-a="file" data-id="${esc(f.path)}">${esc(f.name)}</button></div>`).join("")}${notes.map(n=>`<div class="flag">${esc(n)}</div>`).join("")}${compare(e)}${(e.items||[]).length?"<h2>Строки</h2><table>"+e.items.map(i=>`<tr><td>${esc(i.name)}</td><td>${money2(i.sum)}</td></tr>`).join("")+"</table>":""}<div class="btns"><button class="btn pri" data-a="est" data-id="${esc(id)}">Изменить</button><button class="btn" data-a="close">Закрыть</button></div>`);
 }
 function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function csv(){
@@ -289,9 +304,10 @@ document.addEventListener("click",ev=>{
   else if(a==="stage")stageForm(id);
   else if(a==="est")estForm(id);
   else if(a==="showest")showEst(id);
+  else if(a==="file")openFile(b,id);
   else if(a==="close")modal("");
   else if(a==="savepay"){const n=num(v("#f-amount"));if(!(n>0))return alert("Укажите сумму больше нуля.");const r={...old("payments"),amount:n,stage:v("#f-stage"),date:v("#f-date"),note:v("#f-note"),to:v("#f-to"),kind:v("#f-kind"),method:v("#f-method"),inEstimate:$("#f-in").checked,status:$("#f-check").checked?"check":"ok"};modal("");save(r,"payments")}
-  else if(a==="savestage"){const name=v("#f-name");if(!name)return alert("Напишите название.");const r={o:Date.now(),...old("stages"),name,done:$("#f-done").checked};modal("");save(r,"stages")}
+  else if(a==="savestage"){const name=v("#f-name");if(!name)return alert("Напишите название.");const r={o:Date.now(),...old("stages"),name,done:$("#f-done").checked,plan:$("#f-plan").checked};modal("");save(r,"stages")}
   else if(a==="saveest"){const {out,bad}=parseLines($("#f-lines").value);if(bad.length)return alert("Не понял строки (нужно: название и сумма):\n"+bad.slice(0,5).join("\n"));const t=v("#f-total")?num(v("#f-total")):Math.round(sum(out)*100)/100;if(!(t>0))return alert("Укажите строки или итог.");const r={...old("estimates"),stage:v("#f-stage"),title:v("#f-title")||"Смета",date:v("#f-date"),items:out,total:t};modal("");save(r,"estimates")}
   else if(a==="del"){const k=b.dataset.kind;if(k==="stages"&&(live("payments").some(p=>p.stage===id)||estimatesOf(id).length))return alert("В этапе есть платежи или сметы. Сначала перенесите или удалите их.");if(!confirm("Удалить эту запись?"))return;const r={...db[k].find(x=>x.id===id),del:true};modal("");save(r,k)}
   else if(a==="savesync"){ls.set("repo",v("#repo").replace(/^https?:\/\/github\.com\//,"").replace(/\/$/,""));if(v("#token"))ls.set("token",v("#token"));render();sync()}
